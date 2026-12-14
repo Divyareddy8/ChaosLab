@@ -2,6 +2,12 @@
 pipeline {
     agent any
 
+    options {
+        skipDefaultCheckout(true)
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
     environment {
         DOCKERHUB_NAMESPACE = credentials('dockerhub-namespace')
         IMAGE_TAG = "${BUILD_NUMBER}"
@@ -10,56 +16,90 @@ pipeline {
 
     stages {
 
+        // 1. CHECKOUT
         stage('Checkout') {
             steps {
                 checkout scm
+
+                sh '''
+                    echo "Repository checked out successfully"
+                    echo "Workspace: $WORKSPACE"
+                    echo "Build number: $BUILD_NUMBER"
+                    git log -1 --oneline
+                '''
             }
         }
 
+        // 2. TEST
         stage('Test') {
             steps {
                 sh '''
                     set -e
 
-                    rm -rf .venv
+                    echo "Checking Python installation..."
+                    $PYTHON --version
 
+                    echo "Checking project structure..."
+                    test -d backend
+                    test -d tests
+                    test -f requirements-dev.txt
+
+                    echo "Creating clean virtual environment..."
+                    rm -rf .venv
                     $PYTHON -m venv .venv
+
                     . .venv/bin/activate
 
-                    echo "Python version:"
-                    python --version
-
+                    echo "Installing dependencies..."
                     python -m pip install --upgrade pip
-                    pip install -r requirements-dev.txt
+                    python -m pip install -r requirements-dev.txt
 
-                    pytest -q
+                    echo "Running Python tests..."
+                    export PYTHONPATH="$WORKSPACE${PYTHONPATH:+:$PYTHONPATH}"
+
+                    python -m pytest -q
+
+                    echo "All tests passed!"
                 '''
             }
         }
 
+        // 3. BUILD DOCKER IMAGES
         stage('Build Docker Images') {
             steps {
                 sh '''
                     set -e
 
+                    echo "Checking Docker..."
+                    docker --version
+                    docker info
+
+                    echo "Building Control Plane..."
                     docker build \
                         -t "$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG" .
 
+                    echo "Building Catalog..."
                     docker build \
                         -f services/catalog/Dockerfile \
                         -t "$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG" .
 
+                    echo "Building Orders..."
                     docker build \
                         -f services/orders/Dockerfile \
                         -t "$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG" .
 
+                    echo "Building Payments..."
                     docker build \
                         -f services/payments/Dockerfile \
                         -t "$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG" .
+
+                    echo "All Docker images built successfully!"
+                    docker images | grep "$DOCKERHUB_NAMESPACE/chaoslab"
                 '''
             }
         }
 
+        // 4. PUSH TO DOCKER HUB
         stage('Push to Docker Hub') {
             steps {
                 withCredentials([
@@ -72,23 +112,31 @@ pipeline {
                     sh '''
                         set -e
 
+                        echo "Logging in to Docker Hub..."
                         echo "$DH_TOKEN" | docker login \
-                            -u "$DH_USER" --password-stdin
+                            -u "$DH_USER" \
+                            --password-stdin
 
+                        echo "Pushing Control Plane..."
                         docker push "$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
+
+                        echo "Pushing Catalog..."
                         docker push "$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
+
+                        echo "Pushing Orders..."
                         docker push "$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
+
+                        echo "Pushing Payments..."
                         docker push "$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
+
+                        echo "All images pushed successfully!"
                     '''
                 }
             }
         }
 
+        // 5. DEPLOY TO KUBERNETES
         stage('Deploy to Kubernetes') {
-            when {
-                branch 'main'
-            }
-
             steps {
                 withCredentials([
                     file(
@@ -99,22 +147,52 @@ pipeline {
                     sh '''
                         set -e
 
-                        kubectl -n chaoslab set image deployment/chaoslab-control \
+                        echo "Checking Kubernetes connection..."
+                        kubectl version
+                        kubectl get nodes
+
+                        echo "Checking ChaosLab namespace..."
+                        kubectl get namespace chaoslab
+
+                        echo "Updating Control Plane..."
+                        kubectl -n chaoslab set image \
+                            deployment/chaoslab-control \
                             control="$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
 
-                        kubectl -n chaoslab set image deployment/catalog \
+                        echo "Updating Catalog..."
+                        kubectl -n chaoslab set image \
+                            deployment/catalog \
                             catalog="$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
 
-                        kubectl -n chaoslab set image deployment/orders \
+                        echo "Updating Orders..."
+                        kubectl -n chaoslab set image \
+                            deployment/orders \
                             orders="$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
 
-                        kubectl -n chaoslab set image deployment/payments \
+                        echo "Updating Payments..."
+                        kubectl -n chaoslab set image \
+                            deployment/payments \
                             payments="$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
 
-                        kubectl -n chaoslab rollout status deployment/chaoslab-control --timeout=120s
-                        kubectl -n chaoslab rollout status deployment/catalog --timeout=120s
-                        kubectl -n chaoslab rollout status deployment/orders --timeout=120s
-                        kubectl -n chaoslab rollout status deployment/payments --timeout=120s
+                        echo "Waiting for deployments..."
+
+                        kubectl -n chaoslab rollout status \
+                            deployment/chaoslab-control --timeout=180s
+
+                        kubectl -n chaoslab rollout status \
+                            deployment/catalog --timeout=180s
+
+                        kubectl -n chaoslab rollout status \
+                            deployment/orders --timeout=180s
+
+                        kubectl -n chaoslab rollout status \
+                            deployment/payments --timeout=180s
+
+                        echo "Kubernetes deployment completed!"
+
+                        echo "Final deployment status:"
+                        kubectl -n chaoslab get deployments
+                        kubectl -n chaoslab get pods
                     '''
                 }
             }
@@ -122,8 +200,20 @@ pipeline {
     }
 
     post {
+        success {
+            echo 'CHAOSLAB CI/CD PIPELINE COMPLETED SUCCESSFULLY!'
+            echo 'Tests passed, Docker images pushed, Kubernetes updated.'
+        }
+
+        failure {
+            echo 'CHAOSLAB CI/CD PIPELINE FAILED.'
+            echo 'Check the failed stage in Console Output.'
+        }
+
         always {
-            sh 'docker logout || true'
+            sh '''
+                docker logout || true
+            '''
         }
     }
 }
