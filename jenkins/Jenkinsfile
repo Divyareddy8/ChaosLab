@@ -1,0 +1,45 @@
+pipeline {
+  agent any
+  environment {
+    DOCKERHUB_NAMESPACE = credentials('dockerhub-namespace')
+    IMAGE_TAG = "${BUILD_NUMBER}"
+  }
+  stages {
+    stage('Checkout') { steps { checkout scm } }
+    stage('Test') {
+      steps { sh 'python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt && pytest -q' }
+    }
+    stage('Build images') {
+      steps {
+        sh 'docker build -t $DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG .'
+        sh 'docker build -f services/catalog/Dockerfile -t $DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG .'
+        sh 'docker build -f services/orders/Dockerfile -t $DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG .'
+        sh 'docker build -f services/payments/Dockerfile -t $DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG .'
+      }
+    }
+    stage('Push to Docker Hub') {
+      steps {
+        withCredentials([usernamePassword(credentialsId:'dockerhub-credentials',usernameVariable:'DH_USER',passwordVariable:'DH_TOKEN')]) {
+          sh 'echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin'
+          sh 'docker push $DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG'
+          sh 'docker push $DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG'
+          sh 'docker push $DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG'
+          sh 'docker push $DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG'
+        }
+      }
+    }
+    stage('Deploy to Kubernetes') {
+      when { branch 'main' }
+      steps {
+        withCredentials([file(credentialsId:'kubeconfig-chaoslab',variable:'KUBECONFIG')]) {
+          sh 'kubectl -n chaoslab set image deployment/chaoslab-control control=$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG'
+          sh 'kubectl -n chaoslab set image deployment/catalog catalog=$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG'
+          sh 'kubectl -n chaoslab set image deployment/orders orders=$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG'
+          sh 'kubectl -n chaoslab set image deployment/payments payments=$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG'
+          sh 'kubectl -n chaoslab rollout status deployment/chaoslab-control --timeout=120s'
+        }
+      }
+    }
+  }
+  post { always { sh 'docker logout || true' } }
+}

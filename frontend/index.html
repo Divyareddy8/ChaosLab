@@ -1,0 +1,48 @@
+
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ChaosLab Control Center</title><link rel="stylesheet" href="/static/styles.css"></head><body><main class="shell">
+<header><div><small>SOFTWARE PRODUCTION ENGINEERING · RESILIENCE LAB</small><h1>Chaos<span>Lab</span></h1><p>Break things safely. Learn how systems recover.</p></div><span class="live">● CONTROL PLANE ONLINE</span></header>
+<section class="hero"><div><small>SYSTEM RESILIENCE</small>
+<section class="metrics-section">
+  <div class="head">
+    <div>
+      <small>LIVE PERFORMANCE</small>
+      <h2>Resilience metrics</h2>
+    </div>
+  </div>
+
+  <div class="metrics-grid">
+    <article class="metric-card">
+      <span>Request success rate</span>
+      <b id="successRate">--%</b>
+      <small>Successful requests</small>
+    </article>
+
+    <article class="metric-card">
+      <span>Orders</span>
+      <b id="orderCount">-- / --</b>
+      <small>Successful / total orders</small>
+    </article>
+
+    <article class="metric-card">
+      <span>Average recovery time</span>
+      <b id="recoveryTime">-- s</b>
+      <small>Experiment recovery duration</small>
+    </article>
+
+    <article class="metric-card">
+      <span>Experiment recovery rate</span>
+      <b id="recoveryRate">--%</b>
+      <small>Successfully completed experiments</small>
+    </article>
+  </div>
+</section>
+<div><b id="score">--</b><span>/ 100</span></div><p id="interpretation">Calculating resilience…</p></div><div class="stats"><div><b id="healthy">--</b><span>Healthy services</span></div><div><b id="runs">0</b><span>Experiments</span></div></div></section>
+<section><div class="head"><div><small>LIVE TOPOLOGY</small><h2>Service health</h2></div><button class="ghost" onclick="refresh()">↻ Refresh</button></div><div id="services" class="services"></div></section>
+<section><small>CONTROLLED FAILURE INJECTION</small><h2>Run an experiment</h2><div class="experiment">
+<label>Target service<select id="service"><option>payments</option><option>catalog</option><option>orders</option></select></label>
+<label>Fault type<select id="fault"><option value="latency">Latency spike</option><option value="http_error">HTTP 503 errors</option><option value="dependency_down">Dependency unavailable</option></select></label>
+<label>Duration<select id="duration"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="60">60 seconds</option></select></label>
+<label>Intensity (ms)<input id="intensity" type="number" value="1500" min="1" max="10000"></label><button class="primary" onclick="runExperiment()">Inject failure ↗</button></div>
+<div class="actions"><button class="secondary" onclick="placeOrder()">Place demo order</button><button class="danger" onclick="clearFaults()">Clear all faults</button></div><p id="notice" class="notice">Ready. Place a baseline order first.</p></section>
+<section><small>EXPERIMENT HISTORY</small><h2>Recent activity</h2><div class="table"><table><thead><tr><th>Time</th><th>Type</th><th>Service</th><th>Event</th></tr></thead><tbody id="events"></tbody></table></div></section>
+<footer>ChaosLab · Educational demo · Never run destructive experiments against production.</footer></main><script src="/static/app.js"></script></body></html>

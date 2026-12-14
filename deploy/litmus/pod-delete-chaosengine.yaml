@@ -1,0 +1,24 @@
+# TEMPLATE: review API version, experiment source and RBAC for your installed Litmus release.
+apiVersion: litmuschaos.io/v1alpha1
+kind: ChaosEngine
+metadata:
+  name: chaoslab-payment-pod-delete
+  namespace: chaoslab
+spec:
+  appinfo:
+    appns: chaoslab
+    applabel: "app=payments"
+    appkind: deployment
+  engineState: active
+  chaosServiceAccount: litmus-admin
+  experiments:
+    - name: pod-delete
+      spec:
+        components:
+          env:
+            - name: TOTAL_CHAOS_DURATION
+              value: "30"
+            - name: CHAOS_INTERVAL
+              value: "10"
+            - name: FORCE
+              value: "false"

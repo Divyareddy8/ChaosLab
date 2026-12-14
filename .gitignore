@@ -1,0 +1,34 @@
+
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+vault-password*
+secrets/
+
+# Python environments
+.venv/
+.venv-k8s/
+venv/
+__pycache__/
+*.py[cod]
+
+# Testing and caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Databases and logs
+*.db
+*.sqlite3
+*.log
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+
+backup_before_scoring_fix/

@@ -1,0 +1,25 @@
+
+- name: Deploy ChaosLab using Docker Compose
+  hosts: chaoslab
+  become: false
+
+  vars:
+    project_dir: "{{ playbook_dir }}/.."
+
+  tasks:
+    - name: Verify Docker Compose file exists
+      ansible.builtin.stat:
+        path: "{{ project_dir }}/docker-compose.yml"
+      register: compose_file
+
+    - name: Validate project directory
+      ansible.builtin.assert:
+        that:
+          - compose_file.stat.exists
+        fail_msg: "ChaosLab docker-compose.yml not found"
+
+    - name: Ensure ChaosLab stack is running
+      community.docker.docker_compose_v2:
+        project_src: "{{ project_dir }}"
+        state: present
+
