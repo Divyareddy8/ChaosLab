@@ -38,7 +38,7 @@ pytest -q
 - `deploy/litmus/`: LitmusChaos pod-delete and network-latency templates.
 - `ansible/`: Compose deployment playbook.
 
-## ELK logging (optional, resource intensive)\nSet `LOGSTASH_URL=http://logstash:8088` in `.env`, then run `docker compose --profile elk up --build -d`. Open Kibana at http://localhost:5601 and create a data view `chaoslab-*` using `@timestamp`. Allocate at least 4 GB RAM to Docker.\n\n## Kubernetes/Litmus
+ ELK logging (optional, resource intensive)\nSet `LOGSTASH_URL=http://logstash:8088` in `.env`, then run `docker compose --profile elk up --build -d`. Open Kibana at http://localhost:5601 and create a data view `chaoslab-*` using `@timestamp`. Allocate at least 4 GB RAM to Docker.\n\n## Kubernetes/Litmus
 See `docs/KUBERNETES_LITMUS.md`. Replace the Docker Hub namespace in manifests. Install Metrics Server for HPA. Litmus ChaosEngine schemas and experiment runner images vary by Litmus release: review the templates against the exact version installed. Use a disposable cluster and namespace-scoped RBAC only. Never run destructive experiments against production.
 
 ## Jenkins
