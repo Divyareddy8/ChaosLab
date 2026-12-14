@@ -8,8 +8,10 @@ pipeline {
   stages {
     stage('Checkout') { steps { checkout scm } }
     stage('Test') {
-      steps { sh 'python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt && pytest -q' }
+    steps {
+        sh '/home/divya/.pyenv/versions/3.13.7/bin/python3.13 -m venv .venv && . .venv/bin/activate && python -m pip install --upgrade pip && pip install -r requirements-dev.txt && pytest -q'
     }
+}
     stage('Build images') {
       steps {
         sh 'docker build -t $DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG .'
