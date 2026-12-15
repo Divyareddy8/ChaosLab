@@ -1,4 +1,3 @@
-
 ---
 - name: Deploy ChaosLab to Kubernetes using Ansible
   hosts: chaoslab
@@ -10,35 +9,7 @@
     kubeconfig: "{{ lookup('env', 'HOME') }}/.kube/config"
     manifest_dir: "{{ playbook_dir }}/../deploy/k8s"
 
-  tasks:
-    - name: Create ChaosLab namespace
-      kubernetes.core.k8s:
-        state: present
-        src: "{{ manifest_dir }}/namespace.yaml"
-        kubeconfig: "{{ kubeconfig }}"
-        context: minikube
-
-    - name: Apply application deployments and services
-      kubernetes.core.k8s:
-        state: present
-        src: "{{ manifest_dir }}/{{ item }}"
-        kubeconfig: "{{ kubeconfig }}"
-        context: minikube
-        wait: true
-        wait_timeout: 180
-      loop:
-        - catalog.yaml
-        - orders.yaml
-        - payments.yaml
-        - control-plane.yaml
-
-    - name: Apply Horizontal Pod Autoscalers
-      kubernetes.core.k8s:
-        state: present
-        src: "{{ manifest_dir }}/{{ item }}"
-        kubeconfig: "{{ kubeconfig }}"
-        context: minikube
-      loop:
-        - catalog-hpa.yaml
-        - orders-hpa.yaml
-        - payments-hpa.yaml
+  roles:
+    - kubernetes_namespace
+    - kubernetes_workloads
+    - kubernetes_autoscaling

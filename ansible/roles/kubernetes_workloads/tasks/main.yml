@@ -1,0 +1,14 @@
+---
+- name: Apply application deployments and services
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ manifest_dir }}/{{ item }}"
+    kubeconfig: "{{ kubeconfig }}"
+    context: minikube
+    wait: true
+    wait_timeout: 180
+  loop:
+    - catalog.yaml
+    - orders.yaml
+    - payments.yaml
+    - control-plane.yaml

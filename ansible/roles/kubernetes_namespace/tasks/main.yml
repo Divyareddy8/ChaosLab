@@ -1,0 +1,7 @@
+---
+- name: Create ChaosLab namespace
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ manifest_dir }}/namespace.yaml"
+    kubeconfig: "{{ kubeconfig }}"
+    context: minikube

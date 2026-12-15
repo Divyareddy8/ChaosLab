@@ -1,0 +1,11 @@
+---
+- name: Apply Horizontal Pod Autoscalers
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ manifest_dir }}/{{ item }}"
+    kubeconfig: "{{ kubeconfig }}"
+    context: minikube
+  loop:
+    - catalog-hpa.yaml
+    - orders-hpa.yaml
+    - payments-hpa.yaml
