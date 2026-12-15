@@ -1,66 +1,113 @@
 services:
   chaoslab:
-    build: .
-    ports: ["8085:8080"]
+    build:
+      context: .
+    ports:
+      - "8085:8080"
     environment:
       CATALOG_URL: http://catalog:8001
       ORDERS_URL: http://orders:8002
       PAYMENTS_URL: http://payments:8003
       CHAOSLAB_DB_PATH: /data/chaoslab.db
-      LOGSTASH_URL: ${LOGSTASH_URL:-}
-    volumes: [chaoslab-data:/data]
-    depends_on: [catalog,orders,payments]
+      LOGSTASH_URL: http://logstash:8088
+    volumes:
+      - chaoslab-data:/data
+    depends_on:
+      - catalog
+      - orders
+      - payments
     restart: unless-stopped
+
   catalog:
-    build: {context: ., dockerfile: services/catalog/Dockerfile}
-    ports: ["8001:8001"]
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      LOGSTASH_URL: http://logstash:8088
     restart: unless-stopped
+
   orders:
-    build: {context: ., dockerfile: services/orders/Dockerfile}
-    ports: ["8002:8002"]
+    build:
+      context: .
+      dockerfile: services/orders/Dockerfile
+    ports:
+      - "8002:8002"
+    environment:
+      LOGSTASH_URL: http://logstash:8088
     restart: unless-stopped
+
   payments:
-    build: {context: ., dockerfile: services/payments/Dockerfile}
-    ports: ["8003:8003"]
+    build:
+      context: .
+      dockerfile: services/payments/Dockerfile
+    ports:
+      - "8003:8003"
+    environment:
+      LOGSTASH_URL: http://logstash:8088
     restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v2.55.1
-    ports: ["9090:9090"]
-    volumes: ["./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
-    depends_on: [chaoslab,catalog,orders,payments]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - chaoslab
+      - catalog
+      - orders
+      - payments
+
   grafana:
     image: grafana/grafana:11.4.0
-    ports: ["3000:3000"]
+    ports:
+      - "3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana-data:/var/lib/grafana
-    depends_on: [prometheus]
+    depends_on:
+      - prometheus
+
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
-    profiles: ["elk"]
+    profiles:
+      - elk
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
-    ports: ["9200:9200"]
-    volumes: [es-data:/usr/share/elasticsearch/data]
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+
   logstash:
     image: docker.elastic.co/logstash/logstash:8.15.3
-    profiles: ["elk"]
-    ports: ["8088:8088"]
+    profiles:
+      - elk
+    ports:
+      - "8088:8088"
     volumes:
       - ./observability/logstash/pipeline:/usr/share/logstash/pipeline:ro
-    depends_on: [elasticsearch]
+    depends_on:
+      - elasticsearch
+
   kibana:
     image: docker.elastic.co/kibana/kibana:8.15.3
-    profiles: ["elk"]
+    profiles:
+      - elk
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
-    ports: ["5601:5601"]
-    depends_on: [elasticsearch]
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+
 volumes:
   es-data:
   chaoslab-data:
