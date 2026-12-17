@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -11,6 +12,7 @@ pipeline {
         DOCKERHUB_NAMESPACE = credentials('dockerhub-namespace')
         IMAGE_TAG = "${BUILD_NUMBER}"
         PYTHON = '/home/divya/.pyenv/versions/3.13.7/bin/python3.13'
+        KUBECONFIG = '/var/lib/jenkins/kubeconfig-test'
     }
 
     stages {
@@ -20,6 +22,7 @@ pipeline {
                 checkout scm
 
                 sh '''
+                    set -e
                     echo "Repository checked out successfully"
                     echo "Workspace: $WORKSPACE"
                     echo "Build number: $BUILD_NUMBER"
@@ -54,7 +57,7 @@ pipeline {
                     set -e
 
                     echo "Checking Python installation..."
-                    $PYTHON --version
+                    "$PYTHON" --version
 
                     echo "Checking project structure..."
                     test -d backend
@@ -63,7 +66,7 @@ pipeline {
 
                     echo "Creating clean virtual environment..."
                     rm -rf .venv
-                    $PYTHON -m venv .venv
+                    "$PYTHON" -m venv .venv
 
                     . .venv/bin/activate
 
@@ -173,88 +176,94 @@ pipeline {
             }
         }
 
-        
-stage('Deploy to Kubernetes') {
-    steps {
-        withCredentials([
-            file(
-                credentialsId: 'kubeconfig-chaoslab',
-                variable: 'KUBECONFIG'
-            )
-        ]) {
-            sh '''
-                set -e
+        stage('Deploy to Kubernetes') {
+            steps {
+                sh '''
+                    set -e
 
-                echo "=================================="
-                echo "KUBERNETES CONNECTION DIAGNOSTICS"
-                echo "=================================="
+                    echo "=================================="
+                    echo "KUBERNETES CONNECTION DIAGNOSTICS"
+                    echo "=================================="
 
-                echo "Running as:"
-                id
+                    echo "Running as:"
+                    id
 
-                echo "Kubeconfig file:"
-                echo "$KUBECONFIG"
-                ls -l "$KUBECONFIG"
+                    echo "Checking kubeconfig..."
+                    test -r "$KUBECONFIG"
+                    ls -l "$KUBECONFIG"
 
-                echo "Kubernetes API endpoint:"
-                kubectl config view --minify \
-                    -o jsonpath='{.clusters[0].cluster.server}'
-                echo
+                    echo "Kubeconfig checksum:"
+                    sha256sum "$KUBECONFIG"
 
-                echo "Testing API server health..."
-                API_SERVER=$(kubectl config view --minify \
-                    -o jsonpath='{.clusters[0].cluster.server}')
+                    echo "Current Kubernetes context:"
+                    kubectl config current-context
 
-                curl -k --connect-timeout 5 "$API_SERVER/healthz"
+                    echo "Kubernetes API endpoint:"
+                    kubectl config view --minify \
+                        -o jsonpath='{.clusters[0].cluster.server}'
+                    echo
 
-                echo
-                echo "Testing Kubernetes connection..."
-                kubectl get nodes -o wide
+                    echo "Testing Kubernetes connection..."
+                    kubectl get nodes -o wide
 
-                echo "Checking namespace..."
-                kubectl get namespace chaoslab
+                    echo "Checking namespace..."
+                    kubectl get namespace chaoslab
 
-                echo "=================================="
-                echo "STARTING KUBERNETES DEPLOYMENT"
-                echo "=================================="
+                    echo "=================================="
+                    echo "STARTING KUBERNETES DEPLOYMENT"
+                    echo "=================================="
 
-                kubectl -n chaoslab set image \
-                    deployment/chaoslab-control \
-                    control="$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
+                    echo "Updating Control Plane..."
+                    kubectl -n chaoslab set image \
+                        deployment/chaoslab-control \
+                        control="$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
 
-                kubectl -n chaoslab set image \
-                    deployment/catalog \
-                    catalog="$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
+                    echo "Updating Catalog..."
+                    kubectl -n chaoslab set image \
+                        deployment/catalog \
+                        catalog="$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
 
-                kubectl -n chaoslab set image \
-                    deployment/orders \
-                    orders="$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
+                    echo "Updating Orders..."
+                    kubectl -n chaoslab set image \
+                        deployment/orders \
+                        orders="$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
 
-                kubectl -n chaoslab set image \
-                    deployment/payments \
-                    payments="$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
+                    echo "Updating Payments..."
+                    kubectl -n chaoslab set image \
+                        deployment/payments \
+                        payments="$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
 
-                kubectl -n chaoslab rollout status \
-                    deployment/chaoslab-control --timeout=180s
+                    echo "Waiting for Control Plane rollout..."
+                    kubectl -n chaoslab rollout status \
+                        deployment/chaoslab-control --timeout=180s
 
-                kubectl -n chaoslab rollout status \
-                    deployment/catalog --timeout=180s
+                    echo "Waiting for Catalog rollout..."
+                    kubectl -n chaoslab rollout status \
+                        deployment/catalog --timeout=180s
 
-                kubectl -n chaoslab rollout status \
-                    deployment/orders --timeout=180s
+                    echo "Waiting for Orders rollout..."
+                    kubectl -n chaoslab rollout status \
+                        deployment/orders --timeout=180s
 
-                kubectl -n chaoslab rollout status \
-                    deployment/payments --timeout=180s
+                    echo "Waiting for Payments rollout..."
+                    kubectl -n chaoslab rollout status \
+                        deployment/payments --timeout=180s
 
-                echo "Kubernetes deployment completed!"
+                    echo "=================================="
+                    echo "DEPLOYMENT COMPLETED SUCCESSFULLY"
+                    echo "=================================="
 
-                kubectl -n chaoslab get deployments
-                kubectl -n chaoslab get pods
-            '''
+                    echo "Deployments:"
+                    kubectl -n chaoslab get deployments
+
+                    echo "Pods:"
+                    kubectl -n chaoslab get pods
+
+                    echo "Services:"
+                    kubectl -n chaoslab get services
+                '''
+            }
         }
-    }
-}
-
     }
 
     post {
@@ -265,7 +274,7 @@ stage('Deploy to Kubernetes') {
 
         failure {
             echo 'CHAOSLAB PIPELINE FAILED.'
-            echo 'Check the failed security or deployment stage.'
+            echo 'Check the failed security, build, push or deployment stage.'
         }
 
         always {
