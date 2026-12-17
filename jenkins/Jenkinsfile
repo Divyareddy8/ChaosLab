@@ -12,7 +12,7 @@ pipeline {
         DOCKERHUB_NAMESPACE = credentials('dockerhub-namespace')
         IMAGE_TAG = "${BUILD_NUMBER}"
         KUBECONFIG = '/var/lib/jenkins/kubeconfig-test'
-        PYTHON = '/usr/bin/python3'
+        PYTHON = '/opt/uv-python/cpython-3.13.18-linux-x86_64-gnu/bin/python3.13'
         TRIVY_CACHE_DIR = '/var/lib/jenkins/.cache/trivy'
     }
 
