@@ -173,56 +173,88 @@ pipeline {
             }
         }
 
-        stage('Deploy to Kubernetes') {
-            steps {
-                withCredentials([
-                    file(
-                        credentialsId: 'kubeconfig-chaoslab',
-                        variable: 'KUBECONFIG'
-                    )
-                ]) {
-                    sh '''
-                        set -e
+        
+stage('Deploy to Kubernetes') {
+    steps {
+        withCredentials([
+            file(
+                credentialsId: 'kubeconfig-chaoslab',
+                variable: 'KUBECONFIG'
+            )
+        ]) {
+            sh '''
+                set -e
 
-                        kubectl version
-                        kubectl get nodes
-                        kubectl get namespace chaoslab
+                echo "=================================="
+                echo "KUBERNETES CONNECTION DIAGNOSTICS"
+                echo "=================================="
 
-                        kubectl -n chaoslab set image \
-                            deployment/chaoslab-control \
-                            control="$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
+                echo "Running as:"
+                id
 
-                        kubectl -n chaoslab set image \
-                            deployment/catalog \
-                            catalog="$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
+                echo "Kubeconfig file:"
+                echo "$KUBECONFIG"
+                ls -l "$KUBECONFIG"
 
-                        kubectl -n chaoslab set image \
-                            deployment/orders \
-                            orders="$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
+                echo "Kubernetes API endpoint:"
+                kubectl config view --minify \
+                    -o jsonpath='{.clusters[0].cluster.server}'
+                echo
 
-                        kubectl -n chaoslab set image \
-                            deployment/payments \
-                            payments="$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
+                echo "Testing API server health..."
+                API_SERVER=$(kubectl config view --minify \
+                    -o jsonpath='{.clusters[0].cluster.server}')
 
-                        kubectl -n chaoslab rollout status \
-                            deployment/chaoslab-control --timeout=180s
+                curl -k --connect-timeout 5 "$API_SERVER/healthz"
 
-                        kubectl -n chaoslab rollout status \
-                            deployment/catalog --timeout=180s
+                echo
+                echo "Testing Kubernetes connection..."
+                kubectl get nodes -o wide
 
-                        kubectl -n chaoslab rollout status \
-                            deployment/orders --timeout=180s
+                echo "Checking namespace..."
+                kubectl get namespace chaoslab
 
-                        kubectl -n chaoslab rollout status \
-                            deployment/payments --timeout=180s
+                echo "=================================="
+                echo "STARTING KUBERNETES DEPLOYMENT"
+                echo "=================================="
 
-                        echo "Kubernetes deployment completed!"
-                        kubectl -n chaoslab get deployments
-                        kubectl -n chaoslab get pods
-                    '''
-                }
-            }
+                kubectl -n chaoslab set image \
+                    deployment/chaoslab-control \
+                    control="$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
+
+                kubectl -n chaoslab set image \
+                    deployment/catalog \
+                    catalog="$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
+
+                kubectl -n chaoslab set image \
+                    deployment/orders \
+                    orders="$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
+
+                kubectl -n chaoslab set image \
+                    deployment/payments \
+                    payments="$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
+
+                kubectl -n chaoslab rollout status \
+                    deployment/chaoslab-control --timeout=180s
+
+                kubectl -n chaoslab rollout status \
+                    deployment/catalog --timeout=180s
+
+                kubectl -n chaoslab rollout status \
+                    deployment/orders --timeout=180s
+
+                kubectl -n chaoslab rollout status \
+                    deployment/payments --timeout=180s
+
+                echo "Kubernetes deployment completed!"
+
+                kubectl -n chaoslab get deployments
+                kubectl -n chaoslab get pods
+            '''
         }
+    }
+}
+
     }
 
     post {
