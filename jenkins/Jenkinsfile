@@ -11,8 +11,9 @@ pipeline {
     environment {
         DOCKERHUB_NAMESPACE = credentials('dockerhub-namespace')
         IMAGE_TAG = "${BUILD_NUMBER}"
-        PYTHON = '/home/divya/.pyenv/versions/3.13.7/bin/python3.13'
         KUBECONFIG = '/var/lib/jenkins/kubeconfig-test'
+        PYTHON = '/usr/bin/python3'
+        TRIVY_CACHE_DIR = '/var/lib/jenkins/.cache/trivy'
     }
 
     stages {
@@ -20,29 +21,25 @@ pipeline {
         stage('Checkout') {
             steps {
                 checkout scm
-
                 sh '''
                     set -e
                     echo "Repository checked out successfully"
                     echo "Workspace: $WORKSPACE"
-                    echo "Build number: $BUILD_NUMBER"
                     git log -1 --oneline
                 '''
             }
         }
 
-        // DEVSECOPS 1: SECRET SCANNING
         stage('Gitleaks - Secret Scan') {
             steps {
                 sh '''
                     set -e
-                    echo "Scanning repository for exposed secrets..."
+                    echo "Checking Gitleaks..."
+                    gitleaks version
 
-                    docker run --rm \
-                        -v "$WORKSPACE:/path" \
-                        zricethezav/gitleaks:v8.24.3 \
-                        detect \
-                        --source=/path \
+                    echo "Scanning repository for exposed secrets..."
+                    gitleaks detect \
+                        --source="$WORKSPACE" \
                         --redact \
                         --exit-code 1
 
@@ -56,27 +53,23 @@ pipeline {
                 sh '''
                     set -e
 
-                    echo "Checking Python installation..."
+                    echo "Checking Python..."
                     "$PYTHON" --version
 
-                    echo "Checking project structure..."
                     test -d backend
                     test -d tests
                     test -f requirements-dev.txt
 
-                    echo "Creating clean virtual environment..."
+                    echo "Creating virtual environment..."
                     rm -rf .venv
                     "$PYTHON" -m venv .venv
-
                     . .venv/bin/activate
 
-                    echo "Installing dependencies..."
                     python -m pip install --upgrade pip
                     python -m pip install -r requirements-dev.txt
 
-                    echo "Running Python tests..."
+                    echo "Running tests..."
                     export PYTHONPATH="$WORKSPACE${PYTHONPATH:+:$PYTHONPATH}"
-
                     python -m pytest -q
 
                     echo "All tests passed!"
@@ -89,62 +82,69 @@ pipeline {
                 sh '''
                     set -e
 
-                    echo "Checking Docker..."
+                    echo "Checking Podman Docker compatibility..."
                     docker --version
                     docker info
 
                     echo "Building Control Plane..."
                     docker build \
-                        -t "$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG" .
+                        -t "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG" .
 
                     echo "Building Catalog..."
                     docker build \
                         -f services/catalog/Dockerfile \
-                        -t "$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG" .
+                        -t "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG" .
 
                     echo "Building Orders..."
                     docker build \
                         -f services/orders/Dockerfile \
-                        -t "$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG" .
+                        -t "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG" .
 
                     echo "Building Payments..."
                     docker build \
                         -f services/payments/Dockerfile \
-                        -t "$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG" .
+                        -t "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG" .
 
-                    echo "All Docker images built successfully!"
-                    docker images | grep "$DOCKERHUB_NAMESPACE/chaoslab"
+                    echo "Images built successfully!"
+                    docker images
                 '''
             }
         }
 
-        // DEVSECOPS 2: CONTAINER VULNERABILITY SCANNING
         stage('Trivy - Docker Image Scan') {
             steps {
                 sh '''
                     set -e
 
-                    echo "Scanning Docker images for CRITICAL vulnerabilities..."
+                    trivy --version
+                    mkdir -p "$TRIVY_CACHE_DIR"
 
-                    for image in \
-                        "$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG" \
-                        "$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG" \
-                        "$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG" \
-                        "$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
+                    images="
+                    docker.io/$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG
+                    docker.io/$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG
+                    docker.io/$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG
+                    docker.io/$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG
+                    "
+
+                    for image in $images
                     do
                         echo "Scanning $image"
 
-                        docker run --rm \
-                            -v /var/run/docker.sock:/var/run/docker.sock \
-                            -v "$HOME/.cache/trivy:/root/.cache/" \
-                            aquasec/trivy:0.58.2 \
-                            image \
+                        IMAGE_TAR="$WORKSPACE/trivy-image.tar"
+                        rm -f "$IMAGE_TAR"
+
+                        docker save -o "$IMAGE_TAR" "$image"
+
+                        trivy image \
+                            --cache-dir "$TRIVY_CACHE_DIR" \
+                            --input "$IMAGE_TAR" \
                             --exit-code 1 \
-                            --severity CRITICAL \
-                            "$image"
+                            --severity CRITICAL
+
+                        rm -f "$IMAGE_TAR"
                     done
 
-                    echo "All Docker image security scans passed!"
+                    echo "All image security scans passed!"
                 '''
             }
         }
@@ -161,14 +161,14 @@ pipeline {
                     sh '''
                         set -e
 
-                        echo "$DH_TOKEN" | docker login \
+                        echo "$DH_TOKEN" | docker login docker.io \
                             -u "$DH_USER" \
                             --password-stdin
 
-                        docker push "$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
-                        docker push "$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
-                        docker push "$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
-                        docker push "$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
+                        docker push "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
+                        docker push "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
+                        docker push "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
+                        docker push "docker.io/$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
 
                         echo "All images pushed successfully!"
                     '''
@@ -181,85 +181,52 @@ pipeline {
                 sh '''
                     set -e
 
-                    echo "=================================="
-                    echo "KUBERNETES CONNECTION DIAGNOSTICS"
-                    echo "=================================="
-
-                    echo "Running as:"
+                    echo "Checking Jenkins user..."
                     id
 
                     echo "Checking kubeconfig..."
                     test -r "$KUBECONFIG"
                     ls -l "$KUBECONFIG"
 
-                    echo "Kubeconfig checksum:"
-                    sha256sum "$KUBECONFIG"
-
-                    echo "Current Kubernetes context:"
+                    echo "Checking Kubernetes context..."
                     kubectl config current-context
 
-                    echo "Kubernetes API endpoint:"
-                    kubectl config view --minify \
-                        -o jsonpath='{.clusters[0].cluster.server}'
-                    echo
-
-                    echo "Testing Kubernetes connection..."
+                    echo "Checking Kubernetes connection..."
                     kubectl get nodes -o wide
 
                     echo "Checking namespace..."
                     kubectl get namespace chaoslab
 
-                    echo "=================================="
-                    echo "STARTING KUBERNETES DEPLOYMENT"
-                    echo "=================================="
-
-                    echo "Updating Control Plane..."
+                    echo "Deploying Control Plane..."
                     kubectl -n chaoslab set image \
                         deployment/chaoslab-control \
-                        control="$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
+                        control="docker.io/$DOCKERHUB_NAMESPACE/chaoslab-control:$IMAGE_TAG"
 
-                    echo "Updating Catalog..."
+                    echo "Deploying Catalog..."
                     kubectl -n chaoslab set image \
                         deployment/catalog \
-                        catalog="$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
+                        catalog="docker.io/$DOCKERHUB_NAMESPACE/chaoslab-catalog:$IMAGE_TAG"
 
-                    echo "Updating Orders..."
+                    echo "Deploying Orders..."
                     kubectl -n chaoslab set image \
                         deployment/orders \
-                        orders="$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
+                        orders="docker.io/$DOCKERHUB_NAMESPACE/chaoslab-orders:$IMAGE_TAG"
 
-                    echo "Updating Payments..."
+                    echo "Deploying Payments..."
                     kubectl -n chaoslab set image \
                         deployment/payments \
-                        payments="$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
+                        payments="docker.io/$DOCKERHUB_NAMESPACE/chaoslab-payments:$IMAGE_TAG"
 
-                    echo "Waiting for Control Plane rollout..."
-                    kubectl -n chaoslab rollout status \
-                        deployment/chaoslab-control --timeout=180s
+                    echo "Waiting for rollouts..."
+                    kubectl -n chaoslab rollout status deployment/chaoslab-control --timeout=180s
+                    kubectl -n chaoslab rollout status deployment/catalog --timeout=180s
+                    kubectl -n chaoslab rollout status deployment/orders --timeout=180s
+                    kubectl -n chaoslab rollout status deployment/payments --timeout=180s
 
-                    echo "Waiting for Catalog rollout..."
-                    kubectl -n chaoslab rollout status \
-                        deployment/catalog --timeout=180s
+                    echo "Deployment completed!"
 
-                    echo "Waiting for Orders rollout..."
-                    kubectl -n chaoslab rollout status \
-                        deployment/orders --timeout=180s
-
-                    echo "Waiting for Payments rollout..."
-                    kubectl -n chaoslab rollout status \
-                        deployment/payments --timeout=180s
-
-                    echo "=================================="
-                    echo "DEPLOYMENT COMPLETED SUCCESSFULLY"
-                    echo "=================================="
-
-                    echo "Deployments:"
                     kubectl -n chaoslab get deployments
-
-                    echo "Pods:"
                     kubectl -n chaoslab get pods
-
-                    echo "Services:"
                     kubectl -n chaoslab get services
                 '''
             }
@@ -268,17 +235,15 @@ pipeline {
 
     post {
         success {
-            echo 'CHAOSLAB DEVSECOPS CI/CD PIPELINE COMPLETED!'
-            echo 'Secrets scanned, tests passed, images vulnerability-scanned, pushed and deployed.'
+            echo 'CHAOSLAB DEVSECOPS CI/CD PIPELINE COMPLETED SUCCESSFULLY!'
         }
 
         failure {
-            echo 'CHAOSLAB PIPELINE FAILED.'
-            echo 'Check the failed security, build, push or deployment stage.'
+            echo 'CHAOSLAB PIPELINE FAILED. Check the failed stage in Console Output.'
         }
 
         always {
-            sh 'docker logout || true'
+            sh 'docker logout docker.io || true'
         }
     }
 }
